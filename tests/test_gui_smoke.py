@@ -17,6 +17,7 @@ def test_ventana_se_instancia_y_filtra_extensiones(app):
     assert w.file_count == 2
     assert w.profile_combo.currentText() == "balanceado"
     assert w.overwrite_radio.isChecked()
+    assert w.convert_combo.currentText() == "No convertir"
 
 
 def test_clic_en_drop_area_abre_explorador_y_anade(app, monkeypatch):

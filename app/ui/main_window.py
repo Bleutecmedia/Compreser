@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.engine.engine import SUPPORTED_SUFFIXES, collect_images, process_batch
+from app.engine.engine import ACCEPTED_SUFFIXES, collect_images, process_batch
 from app.engine.models import DEFAULT_PROFILE, PROFILES, ImageResult
 from app.engine.tools import detect_tools
 
@@ -65,13 +65,14 @@ class BatchWorker(QThread):
     file_done = Signal(object)          # ImageResult
     finished_batch = Signal(list)       # list[ImageResult]
 
-    def __init__(self, paths, output_dir, profile_name, keep_metadata, tools):
+    def __init__(self, paths, output_dir, profile_name, keep_metadata, tools, convert_to=None):
         super().__init__()
         self.paths = paths
         self.output_dir = output_dir
         self.profile_name = profile_name
         self.keep_metadata = keep_metadata
         self.tools = tools
+        self.convert_to = convert_to
 
     def run(self):
         results = process_batch(
@@ -80,6 +81,7 @@ class BatchWorker(QThread):
             self.profile_name,
             self.keep_metadata,
             progress_cb=self.file_done.emit,
+            convert_to=self.convert_to,
         )
         self.finished_batch.emit(results)
 
@@ -114,6 +116,11 @@ class MainWindow(QMainWindow):
         self.profile_combo.addItems(list(PROFILES))
         self.profile_combo.setCurrentText(DEFAULT_PROFILE)
         grid.addWidget(self.profile_combo, 0, 1)
+
+        grid.addWidget(QLabel("Convertir a:"), 0, 2)
+        self.convert_combo = QComboBox()
+        self.convert_combo.addItems(["No convertir", "PNG", "JPEG", "WebP"])
+        grid.addWidget(self.convert_combo, 0, 3)
 
         self.overwrite_radio = QRadioButton("Sobrescribir originales")
         self.overwrite_radio.setChecked(True)
@@ -161,7 +168,7 @@ class MainWindow(QMainWindow):
         for p in (Path(p) for p in paths):
             if p.is_dir():
                 found.extend(collect_images([p]))
-            elif p.suffix.lower() in SUPPORTED_SUFFIXES:
+            elif p.suffix.lower() in ACCEPTED_SUFFIXES:
                 found.append(p)
         known = set(self._files)
         for f in found:
@@ -196,7 +203,7 @@ class MainWindow(QMainWindow):
             self,
             "Elegir imágenes",
             "",
-            "Imágenes (*.png *.jpg *.jpeg *.webp);;Todos los archivos (*)",
+            "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff *.tga);;Todos los archivos (*)",
         )
         if files:
             self.add_paths(files)
@@ -231,6 +238,8 @@ class MainWindow(QMainWindow):
             self.profile_combo.currentText(),
             self.keep_metadata_check.isChecked(),
             self.tools,
+            None if self.convert_combo.currentText() == "No convertir"
+            else self.convert_combo.currentText(),
         )
         self._worker.file_done.connect(self._on_file_done)
         self._worker.finished_batch.connect(self._on_batch_finished)

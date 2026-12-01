@@ -12,8 +12,11 @@ y obtienes un informe archivo por archivo con el ahorro conseguido.
 ## Características
 
 - **Formatos**: PNG, JPEG y WebP (los WebP animados se copian intactos).
-- **Sin sorpresas**: mismas dimensiones y mismo formato de entrada y salida.
-  Entra PNG, sale PNG.
+- **Conversión opcional de formato**: el lote completo a PNG, JPEG o WebP
+  ("No convertir" por defecto). Acepta también como *entrada* BMP, GIF, TIFF,
+  TGA y PPM/PGM/PBM al convertir (ver más abajo).
+- **Sin sorpresas**: mismas dimensiones. Entra PNG, sale PNG (salvo que elijas
+  convertir).
 - **Nunca pierde un original**: reemplazo atómico (temporal + `os.replace`);
   si un archivo no se puede optimizar más, queda intacto y se marca "=".
 - **Dos modos de salida**: sobrescribir los originales, o escribir en un
@@ -82,6 +85,23 @@ Windows/macOS: [packaging/README.md](packaging/README.md).
    clic en ella para abrir el explorador.
 2. **Ajustes**:
    - *Calidad*: elige el perfil (balanceado por defecto).
+   - *Convertir a*: `No convertir` (defecto), `PNG`, `JPEG` o `WebP`. El lote
+     completo se convierte a ese formato (el nombre cambia de extensión) y
+     luego se optimiza con el perfil elegido. Al convertir, además de
+     PNG/JPEG/WebP puedes arrastrar BMP, GIF, TIFF, TGA o PPM como entrada.
+     Reglas de la conversión:
+       - *Sobrescribir originales*: el archivo convertido reemplaza al
+         original — si `foto.png` se convierte a JPEG, el PNG se elimina
+         (solo tras una conversión exitosa; si algo falla, el original queda
+         intacto). Si el formato destino es el mismo que el de origen, solo
+         se optimiza.
+       - *Directorio de salida*: los originales nunca se tocan; los
+         convertidos van al directorio con la estructura del lote.
+       - *JPEG destino*: la transparencia se aplana sobre fondo blanco.
+       - *GIF animado*: a WebP conserva todos los fotogramas; a PNG/JPEG
+         solo el primero (queda indicado en la columna Nota).
+       - Con `No convertir`, los formatos que no sean PNG/JPEG/WebP se
+         ignoran (no se optimizan).
    - *Salida*: "Sobrescribir originales" o "Directorio de salida" (crea la
      estructura de carpetas del lote dentro del directorio elegido).
    - *Conservar metadatos (EXIF)*: actívalo solo si necesitas los datos de
