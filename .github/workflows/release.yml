@@ -124,7 +124,19 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF#refs/tags/}" "dist/Compreser-${{ matrix.label }}.zip" --repo "$GITHUB_REPOSITORY" --clobber
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          ZIP="dist/Compreser-${{ matrix.label }}.zip"
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" "$ZIP" --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            echo "Intento $attempt falló; reintentando en 15 s..."
+            sleep 15
+          done
+          echo "::error::No se pudo subir $ZIP a la release $TAG tras 3 intentos"
+          exit 1
 
       - name: Adjuntar como artefacto (ejecuciones manuales)
         if: github.event_name != 'release'
