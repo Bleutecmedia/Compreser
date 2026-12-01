@@ -115,7 +115,9 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             powershell -NoProfile -Command "Compress-Archive -Path Compreser -DestinationPath 'Compreser-${{ matrix.label }}.zip' -Force"
           else
-            zip -qry "Compreser-${{ matrix.label }}.zip" Compreser
+            # Sin -y: los symlinks se guardan como copias reales del archivo,
+            # para que cualquier descompresor/sistema de archivos funcione.
+            zip -qr "Compreser-${{ matrix.label }}.zip" Compreser
           fi
           cd ..
 
