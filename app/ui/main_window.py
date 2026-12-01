@@ -1,0 +1,264 @@
+"""Ventana principal de Compreser: drag & drop, ajustes y resultados."""
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QThread, Signal, QMimeData, Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.engine.engine import SUPPORTED_SUFFIXES, collect_images, process_batch
+from app.engine.models import DEFAULT_PROFILE, PROFILES, ImageResult
+from app.engine.tools import detect_tools
+
+
+class DropArea(QLabel):
+    """Zona que acepta arrastre de archivos y carpetas; al hacer clic
+    pide abrir el explorador de archivos."""
+    paths_dropped = Signal(list)
+    browse_requested = Signal()
+
+    def __init__(self):
+        super().__init__("Arrastra imágenes o carpetas aquí\no haz clic para elegirlas\n(PNG · JPG · WebP)")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumHeight(110)
+        self.setStyleSheet(
+            "border: 2px dashed #888; border-radius: 8px; color: #666; font-size: 14px;"
+        )
+        self.setAcceptDrops(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.browse_requested.emit()
+        super().mousePressEvent(event)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if paths:
+            self.paths_dropped.emit(paths)
+
+
+class BatchWorker(QThread):
+    """Ejecuta process_batch fuera del hilo de la UI."""
+    file_done = Signal(object)          # ImageResult
+    finished_batch = Signal(list)       # list[ImageResult]
+
+    def __init__(self, paths, output_dir, profile_name, keep_metadata, tools):
+        super().__init__()
+        self.paths = paths
+        self.output_dir = output_dir
+        self.profile_name = profile_name
+        self.keep_metadata = keep_metadata
+        self.tools = tools
+
+    def run(self):
+        results = process_batch(
+            self.paths,
+            self.output_dir,
+            self.profile_name,
+            self.keep_metadata,
+            progress_cb=self.file_done.emit,
+        )
+        self.finished_batch.emit(results)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Compreser")
+        self.resize(860, 560)
+
+        self._files: list[Path] = []
+        self._results: list[ImageResult] = []
+        self._worker: BatchWorker | None = None
+        self.tools = detect_tools()
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+
+        # ── Zona de drag & drop ──
+        self.drop_area = DropArea()
+        self.drop_area.paths_dropped.connect(self.add_paths)
+        self.drop_area.browse_requested.connect(self._browse_files)
+        root.addWidget(self.drop_area)
+
+        # ── Ajustes ──
+        settings = QGroupBox("Ajustes")
+        grid = QGridLayout(settings)
+
+        grid.addWidget(QLabel("Calidad:"), 0, 0)
+        self.profile_combo = QComboBox()
+        self.profile_combo.addItems(list(PROFILES))
+        self.profile_combo.setCurrentText(DEFAULT_PROFILE)
+        grid.addWidget(self.profile_combo, 0, 1)
+
+        self.overwrite_radio = QRadioButton("Sobrescribir originales")
+        self.overwrite_radio.setChecked(True)
+        self.output_radio = QRadioButton("Directorio de salida:")
+        grid.addWidget(self.overwrite_radio, 1, 0)
+        grid.addWidget(self.output_radio, 1, 1)
+        self.output_edit = QLabel("(sin elegir)")
+        grid.addWidget(self.output_edit, 1, 2)
+        self.output_btn = QPushButton("Elegir carpeta…")
+        self.output_btn.clicked.connect(self._choose_output_dir)
+        grid.addWidget(self.output_btn, 1, 3)
+
+        self.keep_metadata_check = QCheckBox("Conservar metadatos (EXIF)")
+        grid.addWidget(self.keep_metadata_check, 2, 0, 1, 2)
+        root.addWidget(settings)
+
+        # ── Progreso y acción ──
+        actions = QHBoxLayout()
+        self.process_btn = QPushButton("Procesar")
+        self.process_btn.clicked.connect(self._start_batch)
+        self.process_btn.setEnabled(False)
+        actions.addWidget(self.process_btn)
+        actions.addStretch()
+        self.total_label = QLabel("")
+        actions.addWidget(self.total_label)
+        root.addLayout(actions)
+
+        self.progress = QProgressBar()
+        self.progress.setValue(0)
+        root.addWidget(self.progress)
+
+        # ── Tabla de resultados ──
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Nombre", "Original", "Final", "Ahorro %", "Nota"])
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setColumnWidth(0, 260)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        root.addWidget(self.table)
+
+    # ── Entrada de archivos ──
+    def add_paths(self, paths: list[str]) -> None:
+        """Añade archivos/carpetas, filtrando por extensión soportada.
+        Los archivos no necesitan existir todavía para entrar en la cola."""
+        found: list[Path] = []
+        for p in (Path(p) for p in paths):
+            if p.is_dir():
+                found.extend(collect_images([p]))
+            elif p.suffix.lower() in SUPPORTED_SUFFIXES:
+                found.append(p)
+        known = set(self._files)
+        for f in found:
+            if f not in known:
+                self._files.append(f)
+                known.add(f)
+        self._refresh_file_label()
+
+    def clear_files(self) -> None:
+        self._files.clear()
+        self._results.clear()
+        self.table.setRowCount(0)
+        self.progress.setValue(0)
+        self.total_label.setText("")
+        self._refresh_file_label()
+
+    @property
+    def file_count(self) -> int:
+        return len(self._files)
+
+    def _refresh_file_label(self) -> None:
+        n = len(self._files)
+        self.drop_area.setText(
+            f"Arrastra imágenes o carpetas aquí\no haz clic para elegirlas\n(PNG · JPG · WebP)\n\n{n} archivo(s) en cola"
+            if n else "Arrastra imágenes o carpetas aquí\no haz clic para elegirlas\n(PNG · JPG · WebP)"
+        )
+        self.process_btn.setEnabled(n > 0 and self._worker is None)
+
+    def _browse_files(self) -> None:
+        """Explorador de archivos: selección múltiple de imágenes sueltas."""
+        files, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Elegir imágenes",
+            "",
+            "Imágenes (*.png *.jpg *.jpeg *.webp);;Todos los archivos (*)",
+        )
+        if files:
+            self.add_paths(files)
+
+    def _choose_output_dir(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Directorio de salida")
+        if d:
+            self.output_edit.setText(d)
+            self.output_radio.setChecked(True)
+
+    # ── Lote ──
+    def _start_batch(self) -> None:
+        if not self._files or self._worker is not None:
+            return
+        output_dir = None
+        if self.output_radio.isChecked():
+            d = self.output_edit.text()
+            if not d or d == "(sin elegir)":
+                QMessageBox.warning(self, "Compreser", "Elige un directorio de salida.")
+                return
+            output_dir = Path(d)
+
+        self._results.clear()
+        self.table.setRowCount(0)
+        self.progress.setValue(0)
+        self.progress.setMaximum(len(self._files))
+        self.process_btn.setEnabled(False)
+
+        self._worker = BatchWorker(
+            list(self._files),
+            output_dir,
+            self.profile_combo.currentText(),
+            self.keep_metadata_check.isChecked(),
+            self.tools,
+        )
+        self._worker.file_done.connect(self._on_file_done)
+        self._worker.finished_batch.connect(self._on_batch_finished)
+        self._worker.start()
+
+    def _on_file_done(self, result: ImageResult) -> None:
+        self._results.append(result)
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        saved_pct = f"{result.pct:+.1f}" if result.saved else "="
+        values = [
+            result.src.name,
+            f"{result.orig_size / 1024:.1f} KB",
+            f"{result.final_size / 1024:.1f} KB",
+            saved_pct,
+            result.note,
+        ]
+        for col, text in enumerate(values):
+            self.table.setItem(row, col, QTableWidgetItem(text))
+        self.progress.setValue(self.progress.value() + 1)
+
+    def _on_batch_finished(self, results: list) -> None:
+        orig = sum(r.orig_size for r in results)
+        final = sum(r.final_size for r in results)
+        saved = orig - final
+        pct = (saved / orig * 100) if orig else 0.0
+        self.total_label.setText(
+            f"Total: {orig / 1_048_576:.2f} MB → {final / 1_048_576:.2f} MB (−{pct:.1f} %)"
+        )
+        self._worker = None
+        self._refresh_file_label()
