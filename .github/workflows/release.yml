@@ -37,7 +37,16 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pngquant oxipng jpegoptim
+          sudo apt-get install -y pngquant jpegoptim
+          # oxipng no está en apt: binario oficial de su release de GitHub.
+          gh release download --repo oxipng/oxipng \
+            --pattern '*x86_64-unknown-linux-musl.tar.gz' \
+            --output /tmp/oxipng.tar.gz --clobber
+          tar -xzf /tmp/oxipng.tar.gz -C /tmp
+          sudo install -m755 "$(find /tmp -maxdepth 3 -name oxipng -type f | head -1)" /usr/local/bin/oxipng
+          oxipng --version
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Instalar herramientas nativas (macOS)
         if: runner.os == 'macOS'
@@ -46,7 +55,20 @@ jobs:
       - name: Instalar herramientas nativas (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: choco install pngquant oxipng jpegoptim -y --no-progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          choco install pngquant jpegoptim -y --no-progress
+          # oxipng no está en Chocolatey: binario oficial de su release de GitHub.
+          gh release download --repo oxipng/oxipng `
+            --pattern '*x86_64-pc-windows-msvc.zip' `
+            --output oxipng.zip --clobber
+          Expand-Archive oxipng.zip -DestinationPath oxipng-tmp -Force
+          $exe = Get-ChildItem -Recurse oxipng-tmp -Filter oxipng.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path C:\tools | Out-Null
+          Copy-Item $exe.FullName C:\tools\oxipng.exe
+          Add-Content $env:GITHUB_PATH "C:\tools"
+          oxipng --version
 
       # ── Build ──
       - name: Build (Linux)
