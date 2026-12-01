@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from .models import Profile
+from .tools import tool_env
 
 
 def _make_temp(folder: Path) -> Path:
@@ -39,7 +40,7 @@ def _run_jpegoptim(tmp: Path, jpegoptim: str, keep_metadata: bool) -> bool:
         cmd.append("--strip=all")
     cmd.append(str(tmp))
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, env=tool_env())
     except Exception as e:
         print(f"  [!] Error al ejecutar jpegoptim: {e}")
         return False

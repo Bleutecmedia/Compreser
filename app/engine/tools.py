@@ -37,3 +37,19 @@ def detect_tools() -> dict[str, str | None]:
     """Resuelve una vez las rutas de las herramientas ({tool: ruta|None}).
     Se reutilizan en cada worker para evitar re-búsquedas por imagen."""
     return {tool: tool_path(tool) for tool in TOOL_NAMES}
+
+
+def tool_env() -> dict[str, str]:
+    """Entorno para ejecutar herramientas locales: si el bundle trae
+    librerías en <app_dir>/lib (p.ej. libimagequant de pngquant copiado de
+    Debian/Ubuntu), se resuelven ahí antes que en el sistema. Sin esto, un
+    binario que funciona en la máquina de build se rompe en la destino y la
+    app degrada a Pillow en silencio. En Windows las DLL resuelven solas
+    junto al .exe; en macOS se usa DYLD_LIBRARY_PATH."""
+    env = os.environ.copy()
+    lib_dir = _app_dir() / "lib"
+    if lib_dir.is_dir():
+        var = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
+        prev = env.get(var)
+        env[var] = str(lib_dir) + (os.pathsep + prev if prev else "")
+    return env

@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from .models import Profile
+from .tools import tool_env
 
 
 def _make_temp(folder: Path) -> Path:
@@ -30,6 +31,7 @@ def _run_pngquant(src: Path, dst: Path, pngquant: str, profile: Profile) -> bool
         ],
         capture_output=True,
         text=True,
+        env=tool_env(),
     )
     rc = result.returncode
     ok_output = dst.exists() and dst.stat().st_size > 0
@@ -47,6 +49,7 @@ def _run_oxipng(path: Path, oxipng: str, keep_metadata: bool):
             [oxipng, "--opt", "4", "--strip", strip, "--interlace", "0", str(path)],
             capture_output=True,
             text=True,
+            env=tool_env(),
         )
         if result.returncode != 0:
             print(f"  [!] oxipng falló: {result.stderr.strip()}")
