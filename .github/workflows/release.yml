@@ -1,0 +1,115 @@
+name: Build release bundles
+
+# Al publicar una release: construye los ejecutables de los 3 sistemas
+# y los sube como assets de esa release. También manual para probar.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Empaquetar ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x64
+          - os: windows-latest
+            label: windows-x64
+          - os: macos-latest
+            label: macos-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # ── Binarios nativos por plataforma (opcionales: la app degrada a Pillow si falta alguno) ──
+      - name: Instalar herramientas nativas (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pngquant oxipng jpegoptim
+
+      - name: Instalar herramientas nativas (macOS)
+        if: runner.os == 'macOS'
+        run: brew install pngquant oxipng jpegoptim
+
+      - name: Instalar herramientas nativas (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install pngquant oxipng jpegoptim -y --no-progress
+
+      # ── Build ──
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: ./packaging/build-linux.sh
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pyinstaller packaging/compreser.spec --noconfirm
+          for tool in pngquant oxipng jpegoptim; do
+            src="$(command -v "$tool" || true)"
+            if [ -n "$src" ]; then cp -v "$src" dist/Compreser/; else echo "  [!] '$tool' ausente, la app degradará a Pillow"; fi
+          done
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pyinstaller packaging/compreser.spec --noconfirm
+          foreach ($tool in @("pngquant", "oxipng", "jpegoptim")) {
+            $cmd = Get-Command $tool -ErrorAction SilentlyContinue
+            if ($cmd) { Copy-Item $cmd.Source dist\Compreser\ } else { Write-Host "  [!] '$tool' ausente, la app degradará a Pillow" }
+          }
+
+      # ── Verificación de humo (Linux: arranque offscreen del binario congelado) ──
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          code=0
+          QT_QPA_PLATFORM=offscreen timeout 5 ./dist/Compreser/Compreser || code=$?
+          if [ "$code" != "124" ]; then
+            echo "::error::Smoke test falló (exit $code); se esperaba 124 (arranque correcto)"
+            exit 1
+          fi
+
+      # ── Empaquetado del bundle ──
+      - name: Package
+        shell: bash
+        run: |
+          cd dist
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            powershell -NoProfile -Command "Compress-Archive -Path Compreser -DestinationPath 'Compreser-${{ matrix.label }}.zip' -Force"
+          else
+            zip -qry "Compreser-${{ matrix.label }}.zip" Compreser
+          fi
+          cd ..
+
+      # ── Publicación ──
+      - name: Subir a la release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF#refs/tags/}" "dist/Compreser-${{ matrix.label }}.zip" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Adjuntar como artefacto (ejecuciones manuales)
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Compreser-${{ matrix.label }}
+          path: dist/Compreser-*.zip
+          if-no-files-found: error
