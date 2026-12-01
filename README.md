@@ -138,3 +138,12 @@ Compreser/
   añadirlos más adelante).
 - Licencias de los binarios redistribuidos en el empaquetado: ver
   [packaging/README.md](packaging/README.md) (jpegoptim es GPL-2+).
+
+## Licencia
+
+Compreser — © 2026 Bleutecmedia. Se distribuye bajo la [Licencia MIT](LICENSE).
+
+---
+
+Créditos: [Bleutecmedia](https://bleutecmedia.com/) — Software, Tecnología
+y Redes Sociales.

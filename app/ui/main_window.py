@@ -1,5 +1,8 @@
 """Ventana principal de Compreser: drag & drop, ajustes y resultados."""
 import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal, QMimeData, Qt
@@ -86,6 +89,48 @@ class BatchWorker(QThread):
         self.finished_batch.emit(results)
 
 
+def open_url(url: str) -> None:
+    """Abre una URL en el navegador del sistema, sin depender de que
+    xdg-open detecte el escritorio (falla si XDG_CURRENT_DESKTOP no está
+    exportado: intenta kfmclient y acaba sin lanzar nada).
+
+    Linux: gio open → xdg-open → navegadores conocidos (se comprueba el
+    código de salida de los wrappers). Windows/macOS: su mecanismo nativo.
+    Todo con listas de argumentos (sin shell=True)."""
+    if sys.platform == "win32":
+        os.startfile(url)  # noqa: S606
+        return
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", url])
+        return
+
+    candidates: list[list[str]] = [["gio", "open", url], ["xdg-open", url]]
+    candidates += [
+        [browser, url]
+        for browser in ("brave", "firefox", "chromium", "google-chrome")
+        if shutil.which(browser)
+    ]
+    for cmd in candidates:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError:
+            continue
+        if cmd[0] in ("gio", "xdg-open"):
+            # Wrappers: devuelven 0 solo si delegaron bien el enlace.
+            try:
+                if proc.wait(timeout=5) == 0:
+                    return
+            except subprocess.TimeoutExpired:
+                return  # sigue vivo: el navegador ya arrancó
+        elif proc.poll() is None:
+            return  # navegador lanzado
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -143,6 +188,11 @@ class MainWindow(QMainWindow):
         self.process_btn.clicked.connect(self._start_batch)
         self.process_btn.setEnabled(False)
         actions.addWidget(self.process_btn)
+        self.clear_btn = QPushButton("Limpiar")
+        self.clear_btn.setToolTip("Vacía la cola de imágenes y borra la tabla de resultados")
+        self.clear_btn.clicked.connect(self.clear_files)
+        self.clear_btn.setEnabled(False)
+        actions.addWidget(self.clear_btn)
         actions.addStretch()
         self.total_label = QLabel("")
         actions.addWidget(self.total_label)
@@ -159,6 +209,18 @@ class MainWindow(QMainWindow):
         self.table.setColumnWidth(0, 260)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         root.addWidget(self.table)
+
+        # ── Footer: créditos ──
+        footer = QLabel(
+            '<a href="https://bleutecmedia.com/" style="color:#888; text-decoration:none;">'
+            'Compreser © 2026 Bleutecmedia</a>'
+        )
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # setOpenExternalLinks() depura en xdg-open, que falla si el entorno no
+        # exporta XDG_CURRENT_DESKTOP (kfmclient no encontrado, etc.). Se abre
+        # con una cadena propia más robusta.
+        footer.linkActivated.connect(open_url)
+        root.addWidget(footer)
 
     # ── Entrada de archivos ──
     def add_paths(self, paths: list[str]) -> None:
@@ -196,6 +258,10 @@ class MainWindow(QMainWindow):
             if n else "Arrastra imágenes o carpetas aquí\no haz clic para elegirlas\n(PNG · JPG · WebP)"
         )
         self.process_btn.setEnabled(n > 0 and self._worker is None)
+        # Limpiar: hay cola o resultados, y ningún lote en marcha.
+        self.clear_btn.setEnabled(
+            (n > 0 or bool(self._results)) and self._worker is None
+        )
 
     def _browse_files(self) -> None:
         """Explorador de archivos: selección múltiple de imágenes sueltas."""
@@ -231,6 +297,7 @@ class MainWindow(QMainWindow):
         self.progress.setValue(0)
         self.progress.setMaximum(len(self._files))
         self.process_btn.setEnabled(False)
+        self.clear_btn.setEnabled(False)
 
         self._worker = BatchWorker(
             list(self._files),
