@@ -28,17 +28,25 @@ from app.engine.tools import detect_tools
 
 
 class DropArea(QLabel):
-    """Zona que acepta arrastre de archivos y carpetas."""
+    """Zona que acepta arrastre de archivos y carpetas; al hacer clic
+    pide abrir el explorador de archivos."""
     paths_dropped = Signal(list)
+    browse_requested = Signal()
 
     def __init__(self):
-        super().__init__("Arrastra imágenes o carpetas aquí\n(PNG · JPG · WebP)")
+        super().__init__("Arrastra imágenes o carpetas aquí\no haz clic para elegirlas\n(PNG · JPG · WebP)")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumHeight(110)
         self.setStyleSheet(
             "border: 2px dashed #888; border-radius: 8px; color: #666; font-size: 14px;"
         )
         self.setAcceptDrops(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.browse_requested.emit()
+        super().mousePressEvent(event)
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
@@ -94,6 +102,7 @@ class MainWindow(QMainWindow):
         # ── Zona de drag & drop ──
         self.drop_area = DropArea()
         self.drop_area.paths_dropped.connect(self.add_paths)
+        self.drop_area.browse_requested.connect(self._browse_files)
         root.addWidget(self.drop_area)
 
         # ── Ajustes ──
@@ -176,10 +185,21 @@ class MainWindow(QMainWindow):
     def _refresh_file_label(self) -> None:
         n = len(self._files)
         self.drop_area.setText(
-            f"Arrastra imágenes o carpetas aquí\n(PNG · JPG · WebP)\n\n{n} archivo(s) en cola"
-            if n else "Arrastra imágenes o carpetas aquí\n(PNG · JPG · WebP)"
+            f"Arrastra imágenes o carpetas aquí\no haz clic para elegirlas\n(PNG · JPG · WebP)\n\n{n} archivo(s) en cola"
+            if n else "Arrastra imágenes o carpetas aquí\no haz clic para elegirlas\n(PNG · JPG · WebP)"
         )
         self.process_btn.setEnabled(n > 0 and self._worker is None)
+
+    def _browse_files(self) -> None:
+        """Explorador de archivos: selección múltiple de imágenes sueltas."""
+        files, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Elegir imágenes",
+            "",
+            "Imágenes (*.png *.jpg *.jpeg *.webp);;Todos los archivos (*)",
+        )
+        if files:
+            self.add_paths(files)
 
     def _choose_output_dir(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Directorio de salida")
