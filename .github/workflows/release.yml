@@ -22,8 +22,6 @@ jobs:
             label: linux-x64
           - os: windows-latest
             label: windows-x64
-          - os: macos-latest
-            label: macos-arm64
 
     steps:
       - uses: actions/checkout@v4
@@ -47,10 +45,6 @@ jobs:
           oxipng --version
         env:
           GH_TOKEN: ${{ github.token }}
-
-      - name: Instalar herramientas nativas (macOS)
-        if: runner.os == 'macOS'
-        run: brew install pngquant oxipng jpegoptim
 
       - name: Instalar herramientas nativas (Windows)
         if: runner.os == 'Windows'

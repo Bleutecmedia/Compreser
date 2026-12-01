@@ -1,5 +1,30 @@
 # Empaquetado de Compreser (PyInstaller)
 
+## CI: builds multiplataforma automáticos
+
+`.github/workflows/release.yml` se dispara al **publicar una release** y:
+
+1. Construye la app en paralelo en `ubuntu-latest` y `windows-latest`
+   (PyInstaller 3.12 + el spec de este directorio). macOS quedó fuera de la
+   matriz: en repos privados consume minutos a 10x y la org se queda sin
+   cuota (GitHub cancela el job a los ~15 min). Para reactivarlo, añadir
+   `macos-latest` a la matriz con su paso `brew install pngquant oxipng jpegoptim`.
+2. Instala las herramientas nativas de cada plataforma
+   (apt / brew / chocolatey: pngquant, oxipng, jpegoptim) y las suelta junto
+   al ejecutable; si alguna falta, la app degrada a Pillow (no rompe el build).
+3. En Linux corre el smoke test offscreen (exit 124 esperado).
+4. Empaqueta `Compreser-<plataforma>.zip` y lo sube como asset de la release
+   (`gh release upload --clobber`).
+
+Plataformas que genera: `linux-x64`, `windows-x64`.
+
+También se puede disparar manualmente (workflow_dispatch) para probar el
+pipeline sin crear release: los zips quedan como artefactos de la ejecución.
+
+Nota de licencias en los zips generados por CI: jpegoptim es GPL-2+; si vas
+a distribuir los bundles públicamente, incluye el código fuente u oferta
+escrita (ver sección de licencias más abajo).
+
 ## Linux
 
 ```bash
