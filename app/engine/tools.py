@@ -39,6 +39,16 @@ def detect_tools() -> dict[str, str | None]:
     return {tool: tool_path(tool) for tool in TOOL_NAMES}
 
 
+def copy_intact(src: Path, dst: Path) -> None:
+    """Copia el original intacto a dst (rama "sin mejora"). Tolerante a
+    src == dst — modo 'Sobrescribir originales': ahí el archivo ya está en
+    su sitio y shutil.copy2 lanzaría SameFileError ('are the same file').
+    Compara por identidad real (misma inode), no solo por string de ruta."""
+    if dst.exists() and os.path.samefile(src, dst):
+        return
+    shutil.copy2(src, dst)
+
+
 def tool_env() -> dict[str, str]:
     """Entorno para ejecutar herramientas locales: si el bundle trae
     librerías en <app_dir>/lib (p.ej. libimagequant de pngquant copiado de

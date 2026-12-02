@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from .models import Profile
+from .tools import copy_intact
 
 
 def _make_temp(folder: Path) -> Path:
@@ -17,8 +18,11 @@ def _encode(img, dst: Path, quality, lossless: bool, keep_metadata: bool) -> Non
     kwargs: dict = {"format": "WEBP", "method": 6, "lossless": lossless}
     if not lossless:
         kwargs["quality"] = quality
-    if keep_metadata and "exif" in img.info:
-        kwargs["exif"] = img.info["exif"]
+    if keep_metadata:
+        if "exif" in img.info:
+            kwargs["exif"] = img.info["exif"]
+        if "icc_profile" in img.info:
+            kwargs["icc_profile"] = img.info["icc_profile"]
     img.save(dst, **kwargs)
 
 
@@ -35,7 +39,7 @@ def optimize_webp(
 
     with Image.open(src) as img:
         if getattr(img, "is_animated", False):
-            shutil.copy2(src, dst)
+            copy_intact(src, dst)
             return orig, orig, "(animado, se copia intacto)"
 
         tmp = _make_temp(dst.parent)
@@ -62,7 +66,7 @@ def optimize_webp(
 
             final = tmp.stat().st_size if tmp.exists() else 0
             if final == 0 or final >= orig:
-                shutil.copy2(src, dst)
+                copy_intact(src, dst)
                 return orig, orig, "(sin mejora)"
             shutil.copymode(src, tmp)
             os.replace(tmp, dst)

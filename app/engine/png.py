@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from .models import Profile
-from .tools import tool_env
+from .tools import copy_intact, tool_env
 
 
 def _make_temp(folder: Path) -> Path:
@@ -106,7 +106,7 @@ def optimize_png(
 
         final = tmp.stat().st_size if tmp.exists() else 0
         if final == 0 or final >= orig:
-            shutil.copy2(src, dst)
+            copy_intact(src, dst)
             return orig, orig, "(sin mejora)"
         shutil.copymode(src, tmp)
         os.replace(tmp, dst)

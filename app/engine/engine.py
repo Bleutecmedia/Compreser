@@ -141,6 +141,11 @@ def optimize_file(
             final, note = optimize_webp(work_src, dst, profile, keep_metadata)[1:]
         else:
             return ImageResult(src, dst, orig, orig, f"(error: formato no soportado '{suffix}')")
+        # En conversiones, el "(sin mejora)" del optimizador compara contra el
+        # temporal ya convertido: si contra el ORIGINAL sí hubo ahorro, la nota
+        # miente y se retira.
+        if tmp_conv is not None and final < orig and "(sin mejora)" in note:
+            note = note.replace("(sin mejora)", "").strip()
         return ImageResult(src, dst, orig, final, (note_extra + note).strip())
     except Exception as e:
         return ImageResult(src, dst, src.stat().st_size if src.exists() else 0,
@@ -155,6 +160,23 @@ def _worker(args):
     return optimize_file(src, dst, profile_name, keep_metadata, tools, convert_to)
 
 
+def _dedupe(dst: Path, used: set[str]) -> Path:
+    """Evita colisiones de destino (p.ej. a.png + a.jpg → a.webp en una
+    conversión de lote): el segundo y siguientes reciben ' (2)', ' (3)'..."""
+    key = str(dst).lower()
+    if key not in used:
+        used.add(key)
+        return dst
+    i = 2
+    while True:
+        cand = dst.with_name(f"{dst.stem} ({i}){dst.suffix}")
+        cand_key = str(cand).lower()
+        if cand_key not in used:
+            used.add(cand_key)
+            return cand
+        i += 1
+
+
 def process_batch(
     paths: list[Path],
     output_dir: Path | None,
@@ -163,13 +185,16 @@ def process_batch(
     workers: int = 0,
     progress_cb=None,
     convert_to: str | None = None,
+    tools: dict | None = None,
 ) -> list[ImageResult]:
     """Procesa un lote. output_dir None → sobrescribe los originales;
     si se da, cada archivo conserva su estructura relativa a la raíz que
     el usuario pasó (el propio directorio, o el padre de un archivo suelto).
     convert_to ("PNG"/"JPEG"/"WebP") convierte el lote a ese formato: en modo
     sobrescribir, el original de distinta extensión se elimina tras una
-    conversión exitosa; en modo directorio, los originales quedan intactos."""
+    conversión exitosa; en modo directorio, los originales quedan intactos.
+    tools: resultado de detect_tools(); si es None se resuelve una única vez
+    para todo el lote (nunca por imagen)."""
     target_ext = TARGET_FORMATS.get(convert_to) if convert_to else None
     suffixes = ACCEPTED_SUFFIXES if target_ext else SUPPORTED_SUFFIXES
     images = collect_images(paths, exclude_dir=output_dir, suffixes=suffixes)
@@ -182,7 +207,9 @@ def process_batch(
         p = Path(p)
         roots.append(p if p.is_dir() else p.parent)
 
+    resolved_tools = tools if tools is not None else detect_tools()
     jobs = []
+    used_dsts: set[str] = set()
     for src in images:
         if output_dir is None:
             dst = src
@@ -197,7 +224,8 @@ def process_batch(
             dst = output_dir / rel if rel is not None else output_dir / src.name
         if target_ext and target_ext != src.suffix.lower():
             dst = dst.with_suffix(target_ext)
-        jobs.append((src, dst, profile_name, keep_metadata, detect_tools(), convert_to))
+        dst = _dedupe(dst, used_dsts)
+        jobs.append((src, dst, profile_name, keep_metadata, resolved_tools, convert_to))
 
     n = workers or min(cpu_count(), len(jobs))
     results: list[ImageResult] = []

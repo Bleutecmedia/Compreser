@@ -6,6 +6,11 @@
 que reduce el peso de tus imágenes **sin cambiar su tamaño ni su formato** —
 el "tinypng" local, sin subir nada a internet.
 
+> Las releases oficiales publican binarios para **linux-x64** y
+> **windows-x64**; en macOS la app funciona y se compila a mano (el build
+> automatizado quedó fuera de la CI por cuota de minutos — ver
+> [packaging/README.md](packaging/README.md)).
+
 Entras con tus imágenes (arrastrándolas o con un clic), eliges calidad y destino,
 y obtienes un informe archivo por archivo con el ahorro conseguido.
 
@@ -128,7 +133,7 @@ Compreser/
 │   │   └── engine.py     #   Lote, atomicidad, estructura de salida
 │   └── ui/               # Ventana PySide6 (drag & drop, tabla, ajustes)
 ├── packaging/            # Spec PyInstaller + script de build + README
-├── tests/                # Suite pytest (20 tests)
+├── tests/                # Suite pytest (31 tests)
 └── portada.png
 ```
 

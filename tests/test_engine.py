@@ -51,3 +51,96 @@ def test_process_batch_overwrite_atomico(tmp_path):
     results = process_batch([src], None, "balanceado", False)
     assert results[0].dst == src
     assert src.exists() and results[0].final_size <= results[0].orig_size
+
+
+def test_process_batch_detecta_herramientas_una_sola_vez(tmp_path, monkeypatch):
+    """detect_tools() debe resolverse una vez por lote, no una por imagen."""
+    src = tmp_path / "lote"
+    for n in ("a.png", "b.png", "c.png"):
+        _mk(src, n)
+    calls = []
+    from app.engine import engine as engine_mod
+    real = engine_mod.detect_tools
+    monkeypatch.setattr(
+        "app.engine.engine.detect_tools", lambda: (calls.append(1), real())[1]
+    )
+    results = process_batch([src], tmp_path / "out", "balanceado", False)
+    assert len(results) == 3
+    assert len(calls) == 1
+
+
+def test_process_batch_reutiliza_tools_pasadas(tmp_path, monkeypatch):
+    """Si el caller entrega `tools`, no se vuelve a buscar en el sistema."""
+    src = tmp_path / "lote"
+    _mk(src, "a.png")
+    def boom():
+        raise AssertionError("detect_tools() no debía llamarse cuando tools se pasa")
+    monkeypatch.setattr("app.engine.engine.detect_tools", boom)
+    from app.engine.tools import detect_tools as real
+    results = process_batch([src], tmp_path / "out", "balanceado", False,
+                             tools=real())
+    assert len(results) == 1
+
+
+def test_process_batch_conversion_sin_colision_de_nombres(tmp_path):
+    """a.png + a.jpg convertidos al mismo formato no pueden pisarse."""
+    src = tmp_path / "lote"
+    src.mkdir()
+    Image.new("RGB", (64, 64), (1, 2, 3)).save(src / "a.png")
+    Image.new("RGB", (64, 64), (200, 10, 10)).save(src / "a.jpg")
+    out = tmp_path / "out"
+    results = process_batch([src], out, "balanceado", False, convert_to="WebP")
+    assert len(results) == 2
+    destinos = {r.dst for r in results}
+    assert len(destinos) == 2, f"colisión: ambos job escriben en {destinos}"
+    for r in results:
+        assert "error" not in r.note
+    assert len(list(out.iterdir())) == 2
+
+
+# ── Sobrescribir sin mejora (dst == src): no debe dar SameFileError ──
+# Reproducido por el usuario: foto sin margen de compresión en modo
+# "Sobrescribir originales" → "(error: 'x' and 'x' are the same file)".
+
+def _pre(p: Path, fmt: str, **kw) -> Path:
+    """Guarda una imagen ya optimizada: ningún optimizador podrá mejorarla."""
+    Image.new("RGB", (64, 64), (7, 7, 7)).save(p, format=fmt, **kw)
+    return p
+
+
+def test_overwrite_sin_mejora_png_no_es_mismo_archivo(tmp_path):
+    p = _pre(tmp_path / "f.png", "PNG", optimize=True, compress_level=9)
+    r = optimize_file(p, p, "lossless", False, {})
+    assert "error" not in r.note and r.note == "(sin mejora)"
+    assert p.exists() and p.stat().st_size == r.orig_size
+
+
+def test_overwrite_sin_mejora_jpeg_no_es_mismo_archivo(tmp_path):
+    p = _pre(tmp_path / "f.jpg", "JPEG", quality=85, optimize=True)
+    r = optimize_file(p, p, "lossless", False, {})
+    assert "error" not in r.note and r.note == "(sin mejora)"
+    assert p.exists() and p.stat().st_size == r.orig_size
+
+
+def test_overwrite_sin_mejora_webp_no_es_mismo_archivo(tmp_path):
+    # Ruido: el re-encode lossless es más grande que el original → rama
+    # "sin mejora" con dst == src.
+    import random
+    random.seed(2)
+    img = Image.new("RGB", (64, 64))
+    img.putdata([(random.randint(0, 255),) * 3 for _ in range(64 * 64)])
+    p = tmp_path / "f.webp"
+    img.save(p, format="WEBP", quality=20, method=6)
+    r = optimize_file(p, p, "lossless", False, {})
+    assert "error" not in r.note and r.note == "(sin mejora)"
+    assert p.exists() and p.stat().st_size == r.orig_size
+
+
+def test_overwrite_webp_animado_no_es_mismo_archivo(tmp_path):
+    frames = [Image.new("RGB", (50, 50), (c, 0, 0)) for c in (255, 0)]
+    p = tmp_path / "anim.webp"
+    frames[0].save(p, save_all=True, append_images=frames[1:], duration=100)
+    size = p.stat().st_size
+    r = optimize_file(p, p, "balanceado", False, {})
+    assert "error" not in r.note and "animado" in r.note
+    assert p.stat().st_size == size  # intacto byte a byte

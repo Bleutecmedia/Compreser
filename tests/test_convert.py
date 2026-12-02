@@ -47,3 +47,16 @@ def test_convert_corrupto_no_elimina_original(tmp_path):
     results = process_batch([src], None, "balanceado", False, convert_to="JPEG")
     assert "error" in results[0].note
     assert bad.exists() and not (src / "e.jpg").exists()
+
+
+def test_convert_no_dice_sin_mejora_si_el_ahorro_es_real(tmp_path):
+    """El '(sin mejora)' del optimizador compara contra el temporal ya
+    convertido: si contra el ORIGINAL sí hay ahorro, la nota no debe aparecer
+    (regresión: plano.png 594->166 mostraba '(sin mejora)')."""
+    src = tmp_path / "lote"; src.mkdir()
+    Image.new("RGBA", (200, 200), (10, 120, 200, 255)).save(src / "plano.png")
+    results = process_batch([src], tmp_path / "out", "agresivo", False,
+                            convert_to="WebP")
+    r = results[0]
+    assert r.final_size < r.orig_size
+    assert "(sin mejora)" not in r.note

@@ -7,8 +7,10 @@
 1. Construye la app en paralelo en `ubuntu-latest` y `windows-latest`
    (PyInstaller 3.12 + el spec de este directorio). macOS quedó fuera de la
    matriz: en repos privados consume minutos a 10x y la org se queda sin
-   cuota (GitHub cancela el job a los ~15 min). Para reactivarlo, añadir
-   `macos-latest` a la matriz con su paso `brew install pngquant oxipng jpegoptim`.
+   cuota (GitHub cancela el job a los ~15 min); su paso de build se retiró
+   del workflow (está en el historial de git). Para reactivarlo, añadir
+   `macos-latest` a la matriz con su paso `brew install pngquant oxipng
+   jpegoptim` y el build equivalente al de Linux.
 2. Instala las herramientas nativas de cada plataforma
    (apt / brew / chocolatey: pngquant, oxipng, jpegoptim) y las suelta junto
    al ejecutable; si alguna falta, la app degrada a Pillow (no rompe el build).

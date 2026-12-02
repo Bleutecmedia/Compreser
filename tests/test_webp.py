@@ -29,3 +29,16 @@ def test_animado_se_copia_intacto(tmp_path):
     orig, final, note = optimize_webp(src, dst, PROFILES["balanceado"], False)
     assert dst.stat().st_size == orig_src_size  # byte a byte
     assert "animado" in note
+
+
+def test_keep_metadata_conserva_icc(tmp_path):
+    """'Conservar metadatos' debe mantener el perfil ICC, como hace JPEG
+    (regresión: el optimizador WebP solo pasaba EXIF)."""
+    from PIL import ImageCms
+    icc_bytes = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    src = tmp_path / "in.webp"; dst = tmp_path / "out.webp"
+    Image.new("RGB", (64, 64), (0, 0, 0)).save(src, format="WEBP", icc_profile=icc_bytes)
+    orig, final, _ = optimize_webp(src, dst, PROFILES["lossless"], True)
+    assert final < orig  # el dst es el re-encode, no la copia del original
+    with Image.open(dst) as img:
+        assert img.info.get("icc_profile") == icc_bytes

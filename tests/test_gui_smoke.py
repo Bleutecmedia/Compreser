@@ -31,3 +31,21 @@ def test_clic_en_drop_area_abre_explorador_y_anade(app, monkeypatch):
     )
     QTest.mouseClick(w.drop_area, Qt.MouseButton.LeftButton)
     assert w.file_count == 2
+
+
+def test_batch_worker_propaga_tools_a_process_batch(app, monkeypatch):
+    """El dict de herramientas detectado por la ventana debe llegar al motor:
+    sin esto, process_batch re-detecta binarios por cada imagen."""
+    from app.ui.main_window import BatchWorker
+
+    captured = {}
+
+    def fake_process_batch(paths, output_dir, profile_name, keep_metadata,
+                           progress_cb=None, convert_to=None, **kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr("app.ui.main_window.process_batch", fake_process_batch)
+    tools = {"pngquant": "/x/pngquant", "oxipng": None}
+    BatchWorker([], None, "balanceado", False, tools).run()
+    assert captured.get("tools") == tools

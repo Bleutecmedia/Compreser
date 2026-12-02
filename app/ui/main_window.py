@@ -85,6 +85,7 @@ class BatchWorker(QThread):
             self.keep_metadata,
             progress_cb=self.file_done.emit,
             convert_to=self.convert_to,
+            tools=self.tools,
         )
         self.finished_batch.emit(results)
 
