@@ -28,7 +28,9 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"   # ALINEADO con el .venv de desarrollo: el
+          # método de arranque de multiprocessing (y sus trampas congeladas)
+          # depende del intérprete — CI en 3.12 no caza bugs de forkserver/3.14.
 
       # ── Binarios nativos por plataforma (opcionales: la app degrada a Pillow si falta alguno) ──
       - name: Instalar herramientas nativas (Linux)

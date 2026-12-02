@@ -5,7 +5,9 @@
 `.github/workflows/release.yml` se dispara al **publicar una release** y:
 
 1. Construye la app en paralelo en `ubuntu-latest` y `windows-latest`
-   (PyInstaller 3.12 + el spec de este directorio). macOS quedó fuera de la
+   (Python 3.14, alineado con el .venv de desarrollo — el comportamiento de
+   multiprocessing depende del intérprete; PyInstaller + el spec de este
+   directorio). macOS quedó fuera de la
    matriz: en repos privados consume minutos a 10x y la org se queda sin
    cuota (GitHub cancela el job a los ~15 min); su paso de build se retiró
    del workflow (está en el historial de git). Para reactivarlo, añadir
