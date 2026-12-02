@@ -21,4 +21,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import multiprocessing
+
+    # En Windows/macOS (spawn) los workers de multiprocessing relanzan este
+    # ejecutable; freeze_support() los desvía antes de abrir otra GUI.
+    # Imprescindible en el binario congelado de PyInstaller.
+    multiprocessing.freeze_support()
     sys.exit(main())

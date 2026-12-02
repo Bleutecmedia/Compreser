@@ -144,3 +144,24 @@ def test_overwrite_webp_animado_no_es_mismo_archivo(tmp_path):
     r = optimize_file(p, p, "balanceado", False, {})
     assert "error" not in r.note and "animado" in r.note
     assert p.stat().st_size == size  # intacto byte a byte
+
+
+# ── Pool congelado-safe (PyInstaller) ─────────────────────────────────
+# Python 3.14 cambió el método por defecto en Linux a forkserver, que
+# relanza sys.executable: en el binario congelado cada worker abría una
+# copia de la app y el lote no procesaba nada (bug reportado con
+# ./packaging/build-linux.sh).
+
+def test_pool_fija_metodo_seguro_para_app_congelada():
+    import os
+    import sys as _sys
+    from app.engine import engine
+    esperado = "spawn" if (os.name == "nt" or _sys.platform == "darwin") else "fork"
+    assert engine._pool_start_method() == esperado
+
+
+def test_main_prepara_multiprocessing_congelado():
+    """spawn (Windows/macOS) relanza el exe congelado; sin freeze_support()
+    en el guard __main__ cada worker abre la GUI en vez de trabajar."""
+    src = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
+    assert "freeze_support()" in src

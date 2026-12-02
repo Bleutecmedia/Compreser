@@ -1,7 +1,8 @@
 """Orquestador del motor: recolección, despacho por formato y lote con Pool."""
 import os
+import sys
 import tempfile
-from multiprocessing import Pool, cpu_count
+from multiprocessing import cpu_count, get_context
 from pathlib import Path
 
 from .jpeg import optimize_jpeg
@@ -155,6 +156,17 @@ def optimize_file(
             tmp_conv.unlink()
 
 
+def _pool_start_method() -> str:
+    """Método de multiprocessing FIJO, no el default del intérprete:
+    Python 3.14 cambió el defecto en Linux a forkserver, que relanza
+    sys.executable — en el binario congelado (PyInstaller) cada worker
+    abría una copia de la GUI y el lote no avanzaba. fork hereda el proceso
+    sin relanzar nada; los workers solo usan PIL/subprocess, nunca Qt.
+    En Windows/macOS spawn es la única opción estable y exige
+    multiprocessing.freeze_support() en app/main.py."""
+    return "spawn" if (os.name == "nt" or sys.platform == "darwin") else "fork"
+
+
 def _worker(args):
     src, dst, profile_name, keep_metadata, tools, convert_to = args
     return optimize_file(src, dst, profile_name, keep_metadata, tools, convert_to)
@@ -229,7 +241,7 @@ def process_batch(
 
     n = workers or min(cpu_count(), len(jobs))
     results: list[ImageResult] = []
-    with Pool(processes=n) as pool:
+    with get_context(_pool_start_method()).Pool(processes=n) as pool:
         for res in pool.imap_unordered(_worker, jobs):
             # Sobrescribir + convertir: eliminado del original ya convertido.
             if (output_dir is None and res.dst != res.src
