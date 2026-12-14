@@ -133,7 +133,7 @@ Compreser/
 │   │   └── engine.py     #   Lote, atomicidad, estructura de salida
 │   └── ui/               # Ventana PySide6 (drag & drop, tabla, ajustes)
 ├── packaging/            # Spec PyInstaller + script de build + README
-├── tests/                # Suite pytest (31 tests)
+├── tests/                # Suite pytest (42 tests)
 └── portada.png
 ```
 

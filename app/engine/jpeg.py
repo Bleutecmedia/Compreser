@@ -89,7 +89,8 @@ def optimize_jpeg(
                     finally:
                         if tmp2.exists():
                             tmp2.unlink()
-                # Lossless pass opcional encima del mejor lossy.
+                # Prueba lossless sobre el original: si supera al mejor lossy,
+                # se conserva la versión sin pérdida.
                 if jpegoptim and tmp.exists() and tmp.stat().st_size > 0:
                     best = tmp.stat().st_size
                     tmp3 = _make_temp(dst.parent)

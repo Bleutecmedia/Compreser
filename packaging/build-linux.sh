@@ -14,7 +14,7 @@ fi
 # Un binario con librerías sin resolver (p.ej. pngquant de apt enlazado a
 # libimagequant.so.0 que no viaja en el zip) rompe en la máquina destino y la
 # app degrada a Pillow en silencio: se verifica con ldd antes de copiarlo.
-for tool in pngquant oxipng cjpeg jpegoptim; do
+for tool in pngquant oxipng jpegoptim; do
     src="$(command -v "$tool" || true)"
     if [ -z "$src" ]; then
         echo "  [!] '$tool' no está en el PATH: no se incluye (la app degradará a Pillow)"

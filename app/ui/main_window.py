@@ -25,7 +25,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.engine.engine import ACCEPTED_SUFFIXES, collect_images, process_batch
+from app.engine.engine import (
+    ACCEPTED_SUFFIXES,
+    SUPPORTED_SUFFIXES,
+    collect_images,
+    process_batch,
+)
 from app.engine.models import DEFAULT_PROFILE, PROFILES, ImageResult
 from app.engine.tools import detect_tools
 
@@ -138,6 +143,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Compreser")
         self.resize(860, 560)
 
+        self._sources: list[Path] = []
         self._files: list[Path] = []
         self._results: list[ImageResult] = []
         self._worker: BatchWorker | None = None
@@ -226,12 +232,21 @@ class MainWindow(QMainWindow):
     # ── Entrada de archivos ──
     def add_paths(self, paths: list[str]) -> None:
         """Añade archivos/carpetas, filtrando por extensión soportada.
+        Conserva las rutas originales (carpetas o archivos) en _sources para
+        preservar la estructura de subcarpetas en modo 'Directorio de salida'.
         Los archivos no necesitan existir todavía para entrar en la cola."""
+        known_sources = set(self._sources)
         found: list[Path] = []
         for p in (Path(p) for p in paths):
             if p.is_dir():
-                found.extend(collect_images([p]))
+                if p not in known_sources:
+                    self._sources.append(p)
+                    known_sources.add(p)
+                found.extend(collect_images([p], suffixes=ACCEPTED_SUFFIXES))
             elif p.suffix.lower() in ACCEPTED_SUFFIXES:
+                if p not in known_sources:
+                    self._sources.append(p)
+                    known_sources.add(p)
                 found.append(p)
         known = set(self._files)
         for f in found:
@@ -241,6 +256,7 @@ class MainWindow(QMainWindow):
         self._refresh_file_label()
 
     def clear_files(self) -> None:
+        self._sources.clear()
         self._files.clear()
         self._results.clear()
         self.table.setRowCount(0)
@@ -270,7 +286,7 @@ class MainWindow(QMainWindow):
             self,
             "Elegir imágenes",
             "",
-            "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff *.tga);;Todos los archivos (*)",
+            "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff *.tga *.ppm *.pgm *.pbm);;Todos los archivos (*)",
         )
         if files:
             self.add_paths(files)
@@ -293,21 +309,29 @@ class MainWindow(QMainWindow):
                 return
             output_dir = Path(d)
 
+        convert_to = (
+            None if self.convert_combo.currentText() == "No convertir"
+            else self.convert_combo.currentText()
+        )
+        suffixes = ACCEPTED_SUFFIXES if convert_to else SUPPORTED_SUFFIXES
+        effective_count = len(
+            collect_images(self._sources, exclude_dir=output_dir, suffixes=suffixes)
+        )
+
         self._results.clear()
         self.table.setRowCount(0)
         self.progress.setValue(0)
-        self.progress.setMaximum(len(self._files))
+        self.progress.setMaximum(effective_count or len(self._files))
         self.process_btn.setEnabled(False)
         self.clear_btn.setEnabled(False)
 
         self._worker = BatchWorker(
-            list(self._files),
+            list(self._sources),
             output_dir,
             self.profile_combo.currentText(),
             self.keep_metadata_check.isChecked(),
             self.tools,
-            None if self.convert_combo.currentText() == "No convertir"
-            else self.convert_combo.currentText(),
+            convert_to,
         )
         self._worker.file_done.connect(self._on_file_done)
         self._worker.finished_batch.connect(self._on_batch_finished)

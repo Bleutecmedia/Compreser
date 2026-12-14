@@ -17,6 +17,15 @@ CONVERT_INPUT_SUFFIXES = {".bmp", ".gif", ".tif", ".tiff", ".tga", ".ppm", ".pgm
 ACCEPTED_SUFFIXES = SUPPORTED_SUFFIXES | CONVERT_INPUT_SUFFIXES
 # Formatos destino de conversión (etiqueta del combo → extensión).
 TARGET_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "WebP": ".webp"}
+FORMAT_SUFFIXES = {
+    "PNG": {".png"},
+    "JPEG": {".jpg", ".jpeg"},
+    "WebP": {".webp"},
+}
+
+
+def _same_format(suffix: str, fmt_label: str | None) -> bool:
+    return bool(fmt_label) and suffix.lower() in FORMAT_SUFFIXES.get(fmt_label, ())
 
 
 def _make_temp(folder: Path, suffix: str) -> Path:
@@ -88,7 +97,10 @@ def _convert_encode(
         if fmt_label == "JPEG":
             kwargs.update(quality=quality, optimize=True)
         elif fmt_label == "WebP":
-            kwargs.update(quality=quality, method=6)
+            if profile.min_quality is None:
+                kwargs.update(lossless=True, method=6)
+            else:
+                kwargs.update(quality=quality, method=6)
         else:  # PNG
             kwargs.update(optimize=True, compress_level=9)
         if animated:
@@ -96,8 +108,11 @@ def _convert_encode(
                 kwargs["save_all"] = True  # conserva todos los fotogramas
             else:
                 note = "(animado → primer fotograma) "
-        if keep_metadata and "exif" in img.info:
-            kwargs["exif"] = img.info["exif"]
+        if keep_metadata:
+            if "exif" in img.info:
+                kwargs["exif"] = img.info["exif"]
+            if "icc_profile" in img.info:
+                kwargs["icc_profile"] = img.info["icc_profile"]
         img.save(tmp, **kwargs)
     return note
 
@@ -122,7 +137,7 @@ def optimize_file(
         dst.parent.mkdir(parents=True, exist_ok=True)
         note_extra = ""
         work_src = src
-        if convert_to in TARGET_FORMATS and TARGET_FORMATS[convert_to] != suffix:
+        if convert_to in TARGET_FORMATS and not _same_format(suffix, convert_to):
             tmp_conv = _make_temp(dst.parent, TARGET_FORMATS[convert_to])
             note_extra = _convert_encode(src, tmp_conv, convert_to, profile, keep_metadata)
             work_src = tmp_conv
@@ -234,7 +249,7 @@ def process_batch(
                 except ValueError:
                     continue
             dst = output_dir / rel if rel is not None else output_dir / src.name
-        if target_ext and target_ext != src.suffix.lower():
+        if target_ext and not _same_format(src.suffix, convert_to):
             dst = dst.with_suffix(target_ext)
         dst = _dedupe(dst, used_dsts)
         jobs.append((src, dst, profile_name, keep_metadata, resolved_tools, convert_to))
